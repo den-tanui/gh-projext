@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-> **Quick Summary:** Build `gh-projects`, a GitHub CLI extension that renders GitHub Projects (v2) as an interactive TUI with kanban board and spreadsheet table views. TDD-first approach — write failing tests before every implementation. Uses Charm v2, shared context, type-safe GraphQL, and component-based architecture modeled after gh-dash.
+> **Quick Summary:** Build `gh-projects`, a GitHub CLI extension that renders GitHub Projects (v2) as an interactive TUI with kanban board and spreadsheet table views. TDD-first approach — write failing tests before every implementation. Each task is a separate git branch merged to main after completion.
 >
 > **Deliverables:**
 > - GitHub CLI extension (`gh projects`) with interactive project selection
@@ -12,8 +12,8 @@
 > - Comprehensive test suite (model-level + integration smoke tests)
 >
 > **Estimated Effort:** Medium-Large
-> **Parallel Execution:** YES - 3 waves
-> **Critical Path:** Scaffolding → API Client → Shared Components → Views → Integration
+> **Execution:** Sequential — one task at a time, each on its own branch
+> **Critical Path:** T1 → T2 → ... → T13 → F1/F2/F3
 
 ---
 
@@ -101,7 +101,7 @@ Build a fully functional GitHub CLI extension that renders GitHub Projects as an
 - **Infrastructure exists:** NO (fresh Go project)
 - **Automated tests:** YES (TDD — model-level + integration)
 - **Framework:** `go test` + `testify/require` for model-level; tuistory for integration smoke tests
-- **TDD Approach:** Write failing test → implement → pass → commit
+- **TDD Approach:** Write failing test → implement → pass → commit → merge branch
 
 ### QA Policy
 Every task includes agent-executed QA scenarios.
@@ -114,62 +114,53 @@ Evidence saved to `.tmp/qa/task-{N}/`.
 
 ## Execution Strategy
 
-### Parallel Execution Waves
+### Branch-Per-Task Workflow
+
+Each task follows this exact sequence:
 
 ```
-Wave 1 (Start Immediately — no dependencies):
-├── Task 1: Project Scaffolding + Go Module
-├── Task 2: Theme System
-├── Task 3: Cache System
-└── Task 4: GraphQL Type Definitions
-
-Wave 2 (After Wave 1 — depends on scaffolding):
-├── Task 5: API Client (depends on 1, 4)
-├── Task 6: Shared Context + Styles (depends on 1, 2)
-├── Task 7: Card Component (depends on 1, 6)
-├── Task 8: Footer Component (depends on 1, 6)
-└── Task 9: Action Palette (depends on 1, 6)
-
-Wave 3 (After Wave 2 — depends on components):
-├── Task 10: Board View (depends on 5, 6, 7)
-├── Task 11: Table View (depends on 5, 6)
-├── Task 12: Project Picker (depends on 5, 6)
-└── Task 13: Main App + View Switching (depends on 7, 8, 9, 10, 11, 12)
-
-Wave FINAL (After ALL tasks — parallel validation):
-├── Task F1: Build + Test
-├── Task F2: Code Review
-└── Task F3: Scope Fidelity Check
-
-Critical Path: Task 1 → Task 6 → Task 7 → Task 13 → F1/F2/F3
-Parallel Speedup: ~60% faster than sequential
-Max Concurrent: 4 (Wave 1)
+1. git checkout main
+2. git checkout -b task/{N}-{slug}
+3. [Write failing tests]
+4. [Implement to pass]
+5. go test ./...
+6. git add -A && git commit -m "{commit message}"
+7. git checkout main
+8. git merge task/{N}-{slug} --no-ff
+9. git branch -d task/{N}-{slug}
 ```
 
-### Dependency Matrix
+**NO task starts until the previous task's branch is merged to main.**
+**NO parallel execution — strictly sequential.**
 
-| Task | Depends On | Blocks |
-|------|-----------|--------|
-| 1 | — | 5, 6, 7, 8, 9, 10, 11, 12, 13 |
-| 2 | — | 6 |
-| 3 | — | 5 |
-| 4 | — | 5 |
-| 5 | 1, 3, 4 | 10, 11, 12 |
-| 6 | 1, 2 | 7, 8, 9, 10, 11, 12, 13 |
-| 7 | 1, 6 | 10, 13 |
-| 8 | 1, 6 | 13 |
-| 9 | 1, 6 | 13 |
-| 10 | 5, 6, 7 | 13 |
-| 11 | 5, 6 | 13 |
-| 12 | 5, 6 | 13 |
-| 13 | 7, 8, 9, 10, 11, 12 | F1, F2, F3 |
+### Task Sequence (Dependency-Ordered)
+
+```
+T1: Project Scaffolding ───────────────────────────────→ merge
+T2: Theme System ───────────────────────────────────────→ merge (depends on T1)
+T3: Cache System ───────────────────────────────────────→ merge (depends on T1)
+T4: GraphQL Type Definitions ───────────────────────────→ merge (depends on T1)
+T5: API Client ─────────────────────────────────────────→ merge (depends on T3, T4)
+T6: Shared Context + Styles ────────────────────────────→ merge (depends on T1, T2)
+T7: Card Component ─────────────────────────────────────→ merge (depends on T6)
+T8: Footer Component ───────────────────────────────────→ merge (depends on T6)
+T9: Action Palette ─────────────────────────────────────→ merge (depends on T6)
+T10: Board View ────────────────────────────────────────→ merge (depends on T5, T6, T7)
+T11: Table View ────────────────────────────────────────→ merge (depends on T5, T6)
+T12: Project Picker ────────────────────────────────────→ merge (depends on T5, T6)
+T13: Main App + View Switching ──────────────────────────→ merge (depends on ALL)
+F1: Build + Test ───────────────────────────────────────→ parallel with F2, F3
+F2: Code Review ────────────────────────────────────────→ parallel with F1, F3
+F3: Scope Fidelity Check ───────────────────────────────→ parallel with F1, F2
+```
+
+**Critical Path:** T1 → T6 → T7 → T13 → F1/F2/F3
+**Total Tasks:** 13 implementation + 3 verification = 16
 
 ### Agent Dispatch Summary
 
-- **Wave 1:** 4 tasks — T1-T4 → `general-purpose`
-- **Wave 2:** 5 tasks — T5-T9 → `general-purpose`
-- **Wave 3:** 4 tasks — T10-T13 → `general-purpose`
-- **FINAL:** 3 tasks — F1-F3 → `general-purpose` (parallel)
+- **T1-T13:** One at a time, sequentially → `general-purpose`
+- **F1-F3:** Parallel after T13 → `general-purpose`
 
 ---
 
@@ -197,19 +188,21 @@ Max Concurrent: 4 (Wave 1)
 
 ## Commit Strategy
 
-- **Task 1:** `feat: scaffold gh-projects extension with go module` — go.mod, go.sum, .gitignore, cmd/root.go, main.go
-- **Task 2:** `feat: add theme system with built-in themes` — internal/tui/theme/
-- **Task 3:** `feat: add persistent disk cache` — internal/cache/
-- **Task 4:** `feat: add GraphQL type definitions` — internal/api/types.go
-- **Task 5:** `feat: add GitHub Projects API client` — internal/api/client.go
-- **Task 6:** `feat: add shared context and theme styles` — internal/tui/context/
-- **Task 7:** `feat: add card component with tests` — internal/tui/components/card/
-- **Task 8:** `feat: add footer component with tests` — internal/tui/components/footer/
-- **Task 9:** `feat: add action palette component with tests` — internal/tui/components/actions/
-- **Task 10:** `feat: add board view with tests` — internal/tui/board/
-- **Task 11:** `feat: add table view with tests` — internal/tui/table/
-- **Task 12:** `feat: add project picker with tests` — internal/tui/picker/
-- **Task 13:** `feat: wire main app with view switching` — internal/tui/app.go
+| Task | Branch | Commit Message | Files |
+|------|--------|----------------|-------|
+| T1 | `task/1-scaffold` | `feat: scaffold gh-projects extension with go module` | go.mod, go.sum, .gitignore, cmd/root.go, main.go |
+| T2 | `task/2-theme` | `feat: add theme system with built-in themes` | internal/tui/theme/ |
+| T3 | `task/3-cache` | `feat: add persistent disk cache` | internal/cache/ |
+| T4 | `task/4-graphql-types` | `feat: add GraphQL type definitions` | internal/api/types.go |
+| T5 | `task/5-api-client` | `feat: add GitHub Projects API client` | internal/api/client.go |
+| T6 | `task/6-context` | `feat: add shared context and theme styles` | internal/tui/context/ |
+| T7 | `task/7-card` | `feat: add card component with tests` | internal/tui/components/card/ |
+| T8 | `task/8-footer` | `feat: add footer component with tests` | internal/tui/components/footer/ |
+| T9 | `task/9-actions` | `feat: add action palette component with tests` | internal/tui/components/actions/ |
+| T10 | `task/10-board` | `feat: add board view with tests` | internal/tui/board/ |
+| T11 | `task/11-table` | `feat: add table view with tests` | internal/tui/table/ |
+| T12 | `task/12-picker` | `feat: add project picker with tests` | internal/tui/picker/ |
+| T13 | `task/13-app` | `feat: wire main app with view switching` | internal/tui/app.go |
 
 ---
 
